@@ -1,0 +1,26 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package skill zip
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p stage/qwenpaw-plugin-dev
+          cp -r SKILL.md references README.md LICENSE stage/qwenpaw-plugin-dev/
+          cd stage && zip -r "../qwenpaw-plugin-dev-${VERSION}.zip" qwenpaw-plugin-dev
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: qwenpaw-plugin-dev-*.zip
+          generate_release_notes: true
