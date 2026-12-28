@@ -1,6 +1,6 @@
 ---
 name: qwenpaw-plugin-dev
-description: "Develop QwenPaw 2.x plugins from scratch. Covers all 10 plugin types (tool, app, provider, channel, memory, hook, command, frontend, hub, general). Use when scaffolding new plugins, writing plugin.json manifests, implementing PluginApi or PawApp backends, building frontend integrations, registering agent tools, creating full PawApp applications with FastAPI routes and React UI, or packaging and distributing QwenPaw plugins."
+description: "从零开发、调试、打包、发布 QwenPaw 2.x 插件的实战指南，覆盖全部 10 种插件类型（tool / app / provider / channel / memory / hook / command / frontend / hub / general）。适用场景：搭建新插件骨架、编写 plugin.json 清单、实现 PluginApi 或 PawApp 后端、构建前端面板（window.QwenPaw Host SDK）、注册 Agent 工具、创建带 FastAPI 路由与 UI 的完整 PawApp 应用、排查热装或前端不生效、打包分发插件。内含两个生产级 PawApp 插件真机沉淀的热装验证闭环、前端白名单与验收排障清单。"
 ---
 
 # QwenPaw Plugin Development
@@ -13,6 +13,7 @@ Keep this file as the working guide. Load references only when needed:
 - `references/pawapp-sdk.md`: complete `PawApp` high-level SDK and `PawAppContext` reference.
 - `references/frontend.md`: complete `window.QwenPaw` Host SDK reference for frontend plugins.
 - `references/examples.md`: full working plugin examples for each type.
+- `references/hot-install-acceptance.md`: battle-tested hot-install, verification, frontend-constraint and acceptance checklists — distilled from two production PawApp plugins (a companion app and a memory-inspection app) on QwenPaw 2.3.x.
 
 ## Plugin Types
 
@@ -103,6 +104,9 @@ Required fields: `id`, `version`. Recommended: `name`, `description`, `entry`, `
 | `max_version` | `str` | Legacy | Shorthand for `qwenpaw_version.max`; prefer `qwenpaw_version` |
 | `menu` | `dict` | No | `{"label", "icon", "description", "location"}` — adds to host navigation |
 | `permissions` | `list[str]` | No | Array of permission strings: `"workspace.read"`, `"workspace.write"`, `"network"` |
+| `pack_requires` | `list[str]` | No | Files that must ship in the package. Packaging-only: ignored by the host loader (`extra="ignore"` on the manifest model), consumed by your own pack/verify scripts — pattern from the official Creator plugin |
+| `pack_exclude` | `list[str]` | No | Paths excluded from the package (packaging-only, same consumer as above) |
+| `optional_dependencies` | `dict` | No | Named dependency groups for optional features; requires `sdk.capabilities` to include `"dependencies"` |
 | `meta` | `dict` | No | Type-specific metadata (see below) |
 | `entry_point` | `str` | Legacy | Old-style entry; use `entry` instead |
 
@@ -207,11 +211,14 @@ Required fields: `id`, `version`. Recommended: `name`, `description`, `entry`, `
       "category": "productivity"
     },
     "tools": [],
+    "features": ["feature-a", "feature-b"],
     "runtime_dependencies": {
       "ffmpeg": {
         "required_for": "media processing",
         "path_env": "MY_APP_FFMPEG_PATH",
-        "bundled_fallback": "imageio-ffmpeg"
+        "bundled_fallback": "imageio-ffmpeg",
+        "auto_install_env": "MY_APP_AUTO_INSTALL_BINARIES",
+        "auto_install_default": false
       }
     }
   }
@@ -391,6 +398,14 @@ _DATA_DIR = Path(os.environ.get(
 - Allow override via environment variable for testing
 - Seed default data files on first launch using `@app.on_launch`
 - Ship seed templates in a `data/` directory inside the plugin package
+
+### Startup Budget & Load Diagnostics (from the official Creator plugin)
+
+- Plugin startup has a wall-clock budget (`REGISTER_WALL_CLOCK_SECONDS = 300` in the host). A startup hook that exceeds it is cancelled and the plugin is marked **FAILED** — its routes go 404 and readiness probes hang. Keep the startup hook to a minimal synchronous set; defer heavy recovery/migration to a background task created just before the hook returns, gate business routes with 503 until recovery finishes, and keep a lightweight health route returning 200 immediately.
+- When startup fails, the exception text lands in the plugin's `record.diagnostics`, shown on the Apps page — so make load failures *actionable*: state what is missing and how to fix it. The official Creator self-checks `plugin.json`-declared dependencies with `importlib.util.find_spec` and appends remediation text; its diagnostics helpers are written to never raise themselves.
+- Official sibling-import pattern: `sys.path.insert(0, str(BACKEND_DIR))` at the top of the entry module, then import sibling packages normally (`from api.router import router`).
+- Shutdown discipline: cancel background tasks **first** (join them under `contextlib.suppress(asyncio.CancelledError)`) so they cannot repopulate a half-stopped registry; drain in-flight jobs; then stop services in dependency order with `try/finally` chains.
+- Logger naming: `logging.getLogger("qwenpaw").getChild("plugin.<id>")` inherits the host's log configuration.
 
 ### Backend API Selection Guide
 
@@ -628,6 +643,20 @@ whether `getApiUrl`/`host.fetch` prepends `/api` for you. Passing `"/api/my-app/
 that auto-prepends produces `/api/api/my-app/x` and a 404. Detect the convention once at
 bundle load and keep every call site free of the `/api` literal.
 
+**Host UI whitelist (verified on 2.3.x):** the host exposes a reduced antd set only —
+`Button / Tabs / Tag / Space / Input / Switch / Empty`. `Card / Table / Statistic / Descriptions`
+are `undefined` in the host and white-screen the moment they render. Two sibling rules:
+never call plain helper functions as components via `h()` (React passes only `props`, so the
+second argument arrives as `undefined` and throws — same white screen, different cause), and
+measure real DOM class names before overriding host CSS (Tabs use the `qwenpaw-tabs-*` prefix,
+not `ant-tabs-*`).
+
+**No-build-chain alternative:** for tool-style panels you can skip vite/npm/React entirely and
+ship a hand-written static SPA (`ui/dist/index.html` + `app.js` + `style.css`, optionally
+iframe-hosted behind a tiny `index.js` entry). Proven in production; zero build step means
+zero bundle-cache surprises. If you do build: the bundle URL may be cached by version, so
+rename the output file when a change must force a new URL.
+
 Load `references/frontend.md` for the complete Host SDK reference.
 
 ### Frontend Build Rules
@@ -663,6 +692,19 @@ qwenpaw plugin list
 
 After backend changes, restart or reload the host. After frontend changes, rebuild the bundle and refresh the page.
 
+### Hot-Install & Verification Loop (battle-tested)
+
+The day-to-day iteration loop that avoids the most common traps:
+
+1. Develop in a workspace `plugins/<name>/` directory; keep the plugin id and route prefixes stable across iterations.
+2. Hot-install without restart: `qwenpaw plugins install <dir-or-zip> --force`. Backend routes take effect immediately and frontend static files are re-read per request. The previous version lands in `.trash/pre-<name>-<ver>-<timestamp>` — that is your rollback point.
+3. Hot-reload only affects **new sessions** — the current session is pinned to the old modules. Verify tool behavior changes in a fresh session (e.g. a one-shot cron task); retrying inside the current chat fakes "not working".
+4. **Newly added frontend pages require one host restart**: the SPA route table is built at host startup, so hot-installed routes stay invisible until then (platform mechanism, not a bug — don't reinstall repeatedly).
+5. Push-to-git ≠ live: the host runs the *installed* copy. After installing, confirm the version reported by `qwenpaw plugin list` matches disk **before** debugging anything else ("repo says 0.5.3, host still runs 0.5.2" is a real time sink).
+6. Hand-edited `plugin.json` (e.g. version bump) followed by `--force` failing with `DEPENDENCY_ORIGIN_INVALID` = manifest drift: the running host cached the old manifest. Fix without a restart — uninstall, re-place the directory atomically (`mv`, never a partial `cp`), reinstall with force. Uninstall does not wipe `data/`, but back up first anyway.
+
+Full checklists: `references/hot-install-acceptance.md`.
+
 ## Key Design Constraints
 
 | Constraint | Detail |
@@ -675,6 +717,12 @@ After backend changes, restart or reload the host. After frontend changes, rebui
 | **`plugin` variable required** | Backend entry must export `plugin` (a `PawApp` instance or object with `register(api)`); falls back to a module-level `app` variable if `plugin` is absent (2.2.2 loader) |
 | **Version compatibility** | `qwenpaw_version` uses `>=min, <max` interval; omitting `max` derives `{major}.{minor+1}.0` |
 | **Hot-reload** | Tool re-registration unregisters old entries before registering new ones |
+| **PawApp `ctx.agent_id`** | Host-invoked PawApp routes always see `ctx.agent_id == "default"`; the `X-Agent-Id` header does not change it. Multi-workspace plugins must accept `agent_id` explicitly (query param) or they silently operate on the wrong workspace |
+| **Symlinked data dirs** | `resolve()` paths before `relative_to()` — data dirs are often symlinks; unresolved `relative_to` raises `ValueError` and surfaces as a 500 |
+| **Business errors** | Reject invalid requests with 4xx + a clear message; a bare `ValueError` becomes a 500 and hides semantics |
+| **No silent schedules** | Never create cron/scheduled jobs inside startup hooks (users cannot remove hardcoded jobs) — ship a reproducible command + job spec and let the user opt in |
+| **Uninstall guard** | In uninstall/upgrade hooks, branch on `delete_files` to tell real uninstalls apart from upgrades, or upgrades wipe user config and jobs |
+| **Runtime-hook buildup** | Re-registering the same runtime hook across hot-installs can trigger `hook ordering cycle detected`; prefer polling + tool-driven designs for high-frequency accumulation |
 
 ## PawAppContext Quick Reference
 
@@ -802,6 +850,22 @@ async def my_plugin_get_data():
 ```
 
 Use `app.prompt_section()` alongside tools so the Agent knows when to call them.
+
+### Gated Writes (plugins that modify user data)
+
+Default to read-only; route every mutation through a two-phase gate: `approve` (records the decision) → `apply` (executes). `apply` auto-backups first (per-file copies + tarball + manifest with before/after sha256), records an append-only ledger (re-apply returns `already_applied`), and supports `rollback {backup_id}` for byte-exact restore. Proposals carry the scanned "before" content; if the file changed since the scan, refuse as `stale` — never blind-write. Enforce a path whitelist: reject `..`, credential files, and out-of-scope paths with 400/403. For diagnostic plugins the UI shows findings and offers "copy fix command" — it never auto-applies fixes to user configuration.
+
+### Acceptance Discipline
+
+- "Response 200" ≠ "worked": assert on response *content* (real data, expected counts), and after writing config, read the file back.
+- If the plugin claims to be read-only, prove it: compare sha256 fingerprints of the target data set before vs. after a full run.
+- Test trio before packaging: existing suite green (with the new cases) + new tests for this version + `node --check` on JS. Add an import self-check that counts registered routes — an early `return` introduced by a patch can silently kill every route after it.
+- Guest/incognito browsers have no login state, and the SPA never mounts plugin panel routes there — a "blank panel" in that environment proves nothing. Run a known-good panel as a control (it will also be blank), and do UI acceptance in the user's own logged-in browser. `node --check` passing ≠ the page renders.
+- Packaging: `plugin.json` must sit at the zip **root**; `testzip` must pass; per-file md5 must match the installed copy. GitHub Actions artifacts are double-wrapped zips — ship an `-installable` artifact or unwrap one layer. After upload, read the public link back and compare sha256; a 200 only proves receipt, not integrity.
+
+### Version Single Source of Truth
+
+`plugin.json` is the canonical version. Inject it into the frontend at build time (Vite `define` reading `../plugin.json`) instead of hardcoding a copy, and have a packaging test assert every version string (manifest / README / CHANGELOG) matches. Pair packaging with a verify script that fails on: `pack_requires` files missing or empty, the entry bundle missing the `registerRoutes` + `/apps/<id>` tokens, or unresolved build placeholders. And if an environment variable overrides a UI/settings toggle, log a loud warning at startup — silent overrides cause "settings don't work" field incidents.
 
 ### GitHub Actions Auto-Release
 
@@ -932,6 +996,16 @@ A: If multiple plugins register the same `provider_id`, `command_name`, or `tool
 | Frontend blank page | Bundled own React | Externalize `react`/`react-dom`; use host React |
 | HTTP routes 404 | Wrong prefix | Routes mount at `/api` + `prefix`; check `register_http_router` prefix |
 | Frontend calls 404 only on some hosts | `getApiUrl` `/api` convention differs by host version | Probe the convention at bundle load (see Step 3) and keep `/api` out of call sites |
+| New frontend page missing after hot-install | SPA route table is built at host startup | Restart the host once (interrupts sessions — let the user decide) |
+| Panel blank in incognito / guest browser | No login state; SPA never mounts plugin routes for guests | Confirm with a known-good panel as control (also blank); do UI acceptance in the user's own logged-in browser |
+| White screen when opening the panel | antd component outside the host whitelist, or a plain function called via `h()` | Use only whitelisted components; call helpers as plain functions |
+| `--force` fails with `DEPENDENCY_ORIGIN_INVALID` after editing `plugin.json` | Host cached the old manifest (drift); force does not refresh it | Uninstall → re-place the dir atomically → reinstall with force (no restart needed) |
+| Whole install fails on NAS with `renameat2 ... EINVAL` | `register_skill_provider` uses `RENAME_NOREPLACE`, unsupported on some NAS mounts | Drop the call; copy bundled skills into `skills/` manually |
+| Hot-install crashes when `requirements.txt` exists | Restricted/container hosts run pip at install time (heavy deps can eat the disk; some hosts crash in `importlib.invalidate_caches`) | Prefer stdlib + host-provided fastapi; keep `requirements.txt` empty when possible |
+| Plugin operates on the wrong workspace ("0 files" false green) | `ctx.agent_id` is always `default` on PawApp routes | Pass `agent_id` explicitly (query param); assert on content, not status |
+| 500 listing files under a symlinked data dir | `relative_to()` before `resolve()` | Resolve paths first |
+| Same runtime hook misbehaves after repeated hot-installs | Duplicate hook generations; `hook ordering cycle detected` | Prefer polling + tool-driven designs; only a restart clears stale hook generations |
+| Config change "not persisted" | Plugin config is scoped per agent profile; also, new Settings fields are ignored by old stored config | Locate the real file under the profile dir; re-PUT the config once after schema changes |
 | UI stuck in English on a Chinese host | `useLocale()` returned `{ locale: "zh-CN" }`, not a string | Normalize both shapes before comparing (see `references/frontend.md`) |
 | Tool name conflict | Another plugin claimed the name | Use a unique, plugin-prefixed tool name |
 | Skill settings reset on restart | Expected in 2.0 | Defaults written only on first claim; this is correct |

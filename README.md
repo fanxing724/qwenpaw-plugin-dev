@@ -24,6 +24,7 @@ QwenPaw 插件（扩展）开发教程 —— 一个 **Agent Skill**：装进 Qw
 - `references/pawapp-sdk.md` — `PawApp` SDK 与 `PawAppContext` 参考
 - `references/frontend.md` — `window.QwenPaw` 前端 Host SDK 参考
 - `references/examples.md` — 12 个完整可运行示例
+- `references/hot-install-acceptance.md` — 热装/验证/前端硬约束/真机验收清单（两个生产级插件实战沉淀）
 
 ## 安装
 
@@ -38,7 +39,18 @@ git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skill
 
 ## 来源与修正
 
-原版由作者发布于 QwenPaw 平台技能市场（[platform.agentscope.io](https://platform.agentscope.io/skills/01a101cd-4f9a-7e29-b44e-2499bdd2c4bd)，`@user/qwenpaw-plugin-dev` v1.2.3）。本仓库在原版基础上仅做了经 QwenPaw 2.2.2 源码核实的事实修正：
+原版由作者发布于 QwenPaw 平台技能市场（[platform.agentscope.io](https://platform.agentscope.io/skills/01a101cd-4f9a-7e29-b44e-2499bdd2c4bd)，`@user/qwenpaw-plugin-dev` v1.2.3）。本仓库在原版基础上做了两类改动：
+
+**A. 实战补充**（基于两个生产级 PawApp 插件——陪伴核心 companion-core 与记忆中心 memory-clinic——的真机经验）：
+
+1. 新增「热装与验证闭环」：`--force` 免重启热装、热重载只影响新会话、新前端页面须重启、manifest 漂移（`DEPENDENCY_ORIGIN_INVALID`）免重启修法
+2. 前端硬约束：宿主精简 antd 白名单（Card/Table 等白屏）、`h()` 误用、`qwenpaw-tabs-*` 类名、无构建链静态 SPA 方案、guest 浏览器验不了面板
+3. 后端陷阱：`ctx.agent_id` 恒为 default 须显式传 agent_id、symlink 目录先 `resolve()`、业务拒绝回 4xx、禁止 startup 里偷建定时任务、`delete_files` 卸载守卫、runtime hook 热装累积
+4. 门禁写入模式（approve→apply→备份→回滚+账本）与验收纪律（内容级断言、sha256 指纹证只读、打包 md5 逐文件比对）
+5. 排障表新增 10 行实战症状；详见 `references/hot-install-acceptance.md`
+6. 对照官方插件 QwenPaw Creator v2.1.2（`/app/bundled-plugins/qwenpaw-creator`）补充第一方约定：300 秒启动预算与延迟恢复、`record.diagnostics` 可读化加载失败、`pack_requires`/`pack_exclude` 打包字段、版本构建期注入（vite define）、薄入口+内嵌 SPA、verify-package 打包自检脚本
+
+**B. 经 QwenPaw 2.2.2 源码核实的事实修正**：
 
 1. 插件类型 9 → **10**（补 `hub`，见 `PluginType` 枚举）
 2. Memory 后端示例修正为真实契约（抽象方法 `start`/`memory_search`/`auto_memory`；旧例的 `store`/`search` 不存在）
