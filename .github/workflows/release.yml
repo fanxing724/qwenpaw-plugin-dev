@@ -11,16 +11,46 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      - name: Package skill zip
+      # 两种包形状，别搞混：
+      #   qwenpaw-plugin-dev-<ver>.zip           外层套一层目录，供 `qwenpaw skills install`
+      #   qwenpaw-plugin-dev-<ver>-platform.zip  SKILL.md 在 zip 根，供上传平台技能市场
+      - name: Package both zip shapes
         run: |
+          set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          mkdir -p stage/qwenpaw-plugin-dev
-          cp -r SKILL.md references README.md LICENSE stage/qwenpaw-plugin-dev/
-          cd stage && zip -r "../qwenpaw-plugin-dev-${VERSION}.zip" qwenpaw-plugin-dev
 
-      - uses: softprops/action-gh-release@v2
+          mkdir -p stage/qwenpaw-plugin-dev
+          cp -r SKILL.md README.md LICENSE references stage/qwenpaw-plugin-dev/
+          ( cd stage && zip -qr "../qwenpaw-plugin-dev-${VERSION}.zip" qwenpaw-plugin-dev )
+
+          mkdir -p platform
+          cp SKILL.md LICENSE platform/
+          cp -r references platform/
+          # 平台包不带仓库专属品牌头（外链封面图），与历史平台包组成一致
+          sed '/<!-- fanxing-style:start -->/,/<!-- fanxing-style:end -->/d' README.md \
+            | sed '/./,$!d' > platform/README.md
+          ( cd platform && zip -qr "../qwenpaw-plugin-dev-${VERSION}-platform.zip" SKILL.md README.md LICENSE references )
+
+      - name: Verify zip shapes
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "--- directory package ---"
+          unzip -l "qwenpaw-plugin-dev-${VERSION}.zip" | head -8
+          unzip -l "qwenpaw-plugin-dev-${VERSION}.zip" | grep -q "qwenpaw-plugin-dev/SKILL.md"
+          echo "--- platform package (SKILL.md must be at root) ---"
+          unzip -l "qwenpaw-plugin-dev-${VERSION}-platform.zip"
+          unzip -l "qwenpaw-plugin-dev-${VERSION}-platform.zip" | grep -qE ' SKILL\.md$'
+          if unzip -l "qwenpaw-plugin-dev-${VERSION}-platform.zip" | grep -q "qwenpaw-plugin-dev/SKILL.md"; then
+            echo "platform package is wrapped in a directory; upload would fail"; exit 1
+          fi
+          test -s platform/README.md
+          echo "both shapes OK"
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
         with:
-          files: qwenpaw-plugin-dev-*.zip
+          files: |
+            qwenpaw-plugin-dev-*.zip
           generate_release_notes: true

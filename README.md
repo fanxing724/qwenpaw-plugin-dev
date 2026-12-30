@@ -77,7 +77,7 @@ git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skill
 - **平台包**：`SKILL.md` 与 `references/` 直接在 zip **根**目录 —— 上传 QwenPaw 平台技能市场用这个。
 - **目录包**：外层套一层 `qwenpaw-plugin-dev/` —— 供 `qwenpaw skills install` 用；直接传平台会报「zip 包中缺少 SKILL.md」。
 
-本仓库自身的 `v*` tag 会触发 `.github/workflows/release.yml` 打包（作者维护用，与本技能教的内容无关）。
+本仓库自身的 `v*` tag 会触发 `.github/workflows/release.yml`，一次产出上述两种包（`qwenpaw-plugin-dev-<ver>.zip` 与 `qwenpaw-plugin-dev-<ver>-platform.zip`）并挂到 GitHub Release；平台包的 README 会自动剥掉仓库专属品牌头，两个 action 均 pin 到 commit sha。此为作者维护用，与本技能教的内容无关。
 
 ## License
 
