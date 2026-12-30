@@ -28,11 +28,22 @@ QwenPaw 插件（扩展）开发教程 —— 一个 **Agent Skill**：装进 Qw
 
 ## 安装
 
-```bash
-# 方式一：git clone 到智能体工作区
-git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skills/qwenpaw-plugin-dev
+**方式一（推荐）**：在 QwenPaw 平台技能市场搜索 `qwenpaw-plugin-dev` 安装（[技能页](https://platform.agentscope.io/skills/01a2bc53-d565-7328-b9c2-694d24fa965f)）。
 
-# 方式二：下载 Release zip，解压到 skills/ 下（得到 skills/qwenpaw-plugin-dev/SKILL.md）
+**方式二**：命令行安装本地目录或 URL 包。
+
+```bash
+# 本地目录装进指定智能体工作区
+qwenpaw skills install /path/to/qwenpaw-plugin-dev --agent-id <你的 agent id> --enable
+
+# 或从 URL 装进共享技能池
+qwenpaw skills install https://example.com/qwenpaw-plugin-dev.zip
+```
+
+**方式三**：clone 到工作区（跟随主分支，可能包含未发版改动）。
+
+```bash
+git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skills/qwenpaw-plugin-dev
 ```
 
 安装后**开新会话**才会加载。验证：`qwenpaw skills test skills/qwenpaw-plugin-dev`
@@ -41,7 +52,7 @@ git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skill
 
 原版由作者发布于 QwenPaw 平台技能市场（[platform.agentscope.io](https://platform.agentscope.io/skills/01a101cd-4f9a-7e29-b44e-2499bdd2c4bd)，`@user/qwenpaw-plugin-dev` v1.2.3）。本仓库在原版基础上做了两类改动：
 
-**A. 实战补充**（基于两个生产级 PawApp 插件——陪伴核心 companion-core 与记忆中心 memory-clinic——的真机经验）：
+**A. 实战补充**（基于两个生产级 PawApp 插件——一个陪伴类应用与一个记忆检视应用——的真机经验）：
 
 1. 新增「热装与验证闭环」：`--force` 免重启热装、热重载只影响新会话、新前端页面须重启、manifest 漂移（`DEPENDENCY_ORIGIN_INVALID`）免重启修法
 2. 前端硬约束：宿主精简 antd 白名单（Card/Table 等白屏）、`h()` 误用、`qwenpaw-tabs-*` 类名、无构建链静态 SPA 方案、guest 浏览器验不了面板
@@ -59,9 +70,14 @@ git clone https://github.com/fanxing724/qwenpaw-plugin-dev.git <workspace>/skill
 
 完整 API 以宿主自带官方文档为准：`python3 -c "from qwenpaw.constant import DOCS_DIR; print(DOCS_DIR)"` 下的 `plugins.zh.md`。
 
-## 发布
+## 分发
 
-推送 `v*` tag 自动打包 zip 并创建 Release（`.github/workflows/release.yml`）。
+技能产物是 **zip**，两种形状别搞混：
+
+- **平台包**：`SKILL.md` 与 `references/` 直接在 zip **根**目录 —— 上传 QwenPaw 平台技能市场用这个。
+- **目录包**：外层套一层 `qwenpaw-plugin-dev/` —— 供 `qwenpaw skills install` 用；直接传平台会报「zip 包中缺少 SKILL.md」。
+
+本仓库自身的 `v*` tag 会触发 `.github/workflows/release.yml` 打包（作者维护用，与本技能教的内容无关）。
 
 ## License
 

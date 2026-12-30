@@ -129,9 +129,8 @@ real debugging time, so check them first when symptoms match.
    version strings match. If the plugin claims read-only, prove it with before/after
    **sha256 fingerprints** over the target data set.
 5. **Package:** `plugin.json` at the zip **root**; `testzip` passes; per-file md5
-   matches the installed copy. GitHub Actions artifacts are double-wrapped zips —
-   ship an `-installable` artifact or unwrap one layer, or installs fail with
-   "No plugin.json found".
+   matches the installed copy. If you package with CI, watch for an extra wrapping
+   directory in the artifact, or installs fail with "No plugin.json found".
 6. **Deliver:** upload, then read the public link back and compare sha256 — a 200
    only proves receipt, not integrity.
 

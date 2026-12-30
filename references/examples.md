@@ -708,7 +708,7 @@ plugin = app
 
 A PawApp that manages persistent YAML/JSON data with thread safety, atomic writes,
 agent tools (`tool_type="internal"`), and system prompt injection.
-Based on the `companion-core` plugin pattern.
+Based on a production companion-app plugin pattern.
 
 ### plugin.json
 

@@ -1,6 +1,6 @@
 ---
 name: qwenpaw-plugin-dev
-description: "从零开发、调试、打包、发布 QwenPaw 2.x 插件的实战指南，覆盖全部 10 种插件类型（tool / app / provider / channel / memory / hook / command / frontend / hub / general）。适用场景：搭建新插件骨架、编写 plugin.json 清单、实现 PluginApi 或 PawApp 后端、构建前端面板（window.QwenPaw Host SDK）、注册 Agent 工具、创建带 FastAPI 路由与 UI 的完整 PawApp 应用、排查热装或前端不生效、打包分发插件。内含两个生产级 PawApp 插件真机沉淀的热装验证闭环、前端白名单与验收排障清单。"
+description: "从零开发、调试、打包、发布 QwenPaw 2.x 插件的实战指南，覆盖全部 10 种插件类型（tool / app / provider / channel / memory / hook / command / frontend / hub / general）。适用场景：搭建新插件骨架、编写 plugin.json 清单、实现 PluginApi 或 PawApp 后端、构建前端面板（window.QwenPaw Host SDK）、注册 Agent 工具、创建带 FastAPI 路由与 UI 的完整 PawApp 应用、排查热装或前端不生效、打包分发插件。含热装验证闭环、前端 antd 白名单硬约束与真机验收排障清单。"
 ---
 
 # QwenPaw Plugin Development
@@ -57,10 +57,7 @@ my-app/
 ├── skills/                  # optional: Agent skill definitions
 │   └── my-skill/SKILL.md
 ├── data/                    # optional: seed data templates
-├── requirements.txt
-└── .github/
-    └── workflows/
-        └── release.yml      # optional: auto-release on tag push
+└── requirements.txt
 ```
 
 > **Note:** For simple-to-moderate plugins, place `plugin.py` at the root instead of `backend/main.py`. Use `backend/` only when the plugin has multiple Python modules that need organizing.
@@ -861,57 +858,28 @@ Default to read-only; route every mutation through a two-phase gate: `approve` (
 - If the plugin claims to be read-only, prove it: compare sha256 fingerprints of the target data set before vs. after a full run.
 - Test trio before packaging: existing suite green (with the new cases) + new tests for this version + `node --check` on JS. Add an import self-check that counts registered routes — an early `return` introduced by a patch can silently kill every route after it.
 - Guest/incognito browsers have no login state, and the SPA never mounts plugin panel routes there — a "blank panel" in that environment proves nothing. Run a known-good panel as a control (it will also be blank), and do UI acceptance in the user's own logged-in browser. `node --check` passing ≠ the page renders.
-- Packaging: `plugin.json` must sit at the zip **root**; `testzip` must pass; per-file md5 must match the installed copy. GitHub Actions artifacts are double-wrapped zips — ship an `-installable` artifact or unwrap one layer. After upload, read the public link back and compare sha256; a 200 only proves receipt, not integrity.
+- Packaging: `plugin.json` must sit at the zip **root**; `testzip` must pass; per-file md5 must match the installed copy. If you package with CI, watch for an extra wrapping directory in the artifact — the installer needs the manifest at the zip root. After upload, read the public link back and compare sha256; a 200 only proves receipt, not integrity.
 
 ### Version Single Source of Truth
 
 `plugin.json` is the canonical version. Inject it into the frontend at build time (Vite `define` reading `../plugin.json`) instead of hardcoding a copy, and have a packaging test assert every version string (manifest / README / CHANGELOG) matches. Pair packaging with a verify script that fails on: `pack_requires` files missing or empty, the entry bundle missing the `registerRoutes` + `/apps/<id>` tokens, or unresolved build placeholders. And if an environment variable overrides a UI/settings toggle, log a loud warning at startup — silent overrides cause "settings don't work" field incidents.
 
-### GitHub Actions Auto-Release
+### Distribution (user level)
 
-Add `.github/workflows/release.yml` to auto-package and create a GitHub Release on tag push:
+The deliverable is a **zip**, not a git release:
 
-```yaml
-name: Release
+1. Update `version` in `plugin.json` — it is the single source of truth.
+2. Zip the plugin so that `plugin.json` sits at the **root** of the archive.
+3. Install it locally: `qwenpaw plugin install /path/to/my-app-1.0.0.zip`
+   (add `--force` to replace a running copy without restarting the host).
+4. Verify: `qwenpaw plugin list` reports the new version and `status=active`.
+5. To share it, upload that same zip to the QwenPaw platform market.
 
-on:
-  push:
-    tags:
-      - 'v*'
-
-permissions:
-  contents: write
-
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Get version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Package zip
-        run: |
-          zip -r "my-app-${{ steps.version.outputs.VERSION }}.zip" \
-            plugin.py plugin.json requirements.txt \
-            README.md CHANGELOG.md LICENSE \
-            skills/ data/ ui/
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: "my-app-${{ steps.version.outputs.VERSION }}.zip"
-          generate_release_notes: true
-```
-
-Release checklist:
-1. Update `version` in `plugin.json`
-2. Add entry to `CHANGELOG.md`
-3. Commit and push
-4. `git tag v2.2.0 && git push origin v2.2.0`
-5. GitHub Actions builds the zip and creates the Release automatically
+> **Never perform git remote writes on the user's behalf.** `git init`,
+> `git remote add`, `git tag` and `git push` require an explicitly named target
+> repository plus the user's authorization. The default is local packaging only.
+> If the user runs their own CI release pipeline that is their choice; it is not
+> part of this workflow, and a tag push never substitutes for step 4.
 
 ## Priority System
 
